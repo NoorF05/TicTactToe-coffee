@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Coffee vs Matcha</title>
+
+<style>
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  font-family: "Comic Sans MS", cursive;
+
+  background: url("bg.png") center/cover no-repeat;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: rgba(255,255,255,0.15);
+}
+
+/* floating */
+.floating {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.floating span {
+  position: absolute;
+  animation: float 10s linear infinite;
+  opacity: 0.8;
+}
+
+@keyframes float {
+  from { transform: translateY(100vh); }
+  to { transform: translateY(-10vh); }
+}
+
+/* game card */
+.game-container {
+  position: relative;
+  z-index: 2;
+
+  background: rgba(255,255,255,0.75);
+  backdrop-filter: blur(12px);
+
+  border-radius: 25px;
+  padding: 25px;
+  width: 300px;
+  text-align: center;
+
+  box-shadow:
+    0 15px 40px rgba(70,44,125,0.3),
+    inset 0 2px 6px rgba(255,255,255,0.8);
+}
+
+h1 {
+  font-size: 20px;
+  color: #462C7D;
+}
+
+/* board */
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, 80px);
+  gap: 12px;
+  justify-content: center;
+  margin: 20px 0;
+}
+
+.cell {
+  width: 80px;
+  height: 80px;
+  background: rgba(255, 240, 252, 0.92);
+  border-radius: 18px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  font-size: 36px;
+  cursor: pointer;
+  
+  box-shadow:
+  0 6px 14px rgba(70,44,125,0.25),
+  inset 0 2px 6px rgba(255,255,255,0.9);
+  transition: 0.2s;
+}
+
+.cell:hover {
+  transform: scale(1.08);
+  box-shadow: 0 8px 20px rgba(213, 82, 163, 0.35);
+}
+
+@keyframes dropIn {
+  0% {
+    transform: translateY(-20px) scale(0.9);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(4px) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0px) scale(1);
+    opacity: 1;
+  }
+}
+
+.drop-in {
+  animation: dropIn 0.45s ease forwards;
+}
+
+.status {
+  font-size: 15px;
+  color: #831C91;
+}
+
+button {
+  margin-top: 12px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 12px;
+  background: #9EDC8A;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+/* popup */
+.popup {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  background: rgba(0,0,0,0.2);
+  border-radius: 25px;
+}
+
+.hidden {
+  display: none;
+}
+
+.popup-content {
+  background: #fff8fc;
+  padding: 20px;
+  border-radius: 20px;
+
+  animation: popIn 0.4s ease forwards;
+}
+
+@keyframes popIn {
+  0% { transform: scale(0.5); }
+  70% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+/* confetti */
+.confetti {
+  position: fixed;
+  width: 10px;
+  height: 10px;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 50%;
+  animation: explode 1s ease-out forwards;
+}
+
+@keyframes explode {
+  0% {
+    transform: translate(0,0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--x), var(--y));
+    opacity: 0;
+  }
+}
+
+/* mute button */
+.mute-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+
+  border: none;
+  border-radius: 10px;
+  padding: 6px 10px;
+
+  background: rgba(255,255,255,0.8);
+  cursor: pointer;
+}
+</style>
+</head>
+
+<body>
+
+<div class="floating" id="floating"></div>
+
+<div class="game-container">
+
+  <button class="mute-btn" onclick="toggleMute()" id="muteBtn">🔊</button>
+
+  <h1>☕ Coffee vs 🍵 Matcha</h1>
+
+  <div class="board" id="board"></div>
+  <div class="status" id="status"></div>
+  <button onclick="resetGame()">Reset</button>
+
+  <div class="popup hidden" id="popup">
+    <div class="popup-content">
+      <p id="popup-text"></p>
+      <button onclick="closePopup()">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🔊 LOCAL AUDIO FILES -->
+<audio id="clickSound" src="click.mp3" preload="auto"></audio>
+<audio id="winSound" src="win.mp3" preload="auto"></audio>
+<audio id="bgMusic" src="music.mp3" preload="auto" loop></audio>
+
+<script>
+
+const board = document.getElementById("board");
+const statusText = document.getElementById("status");
+
+let currentPlayer = "coffee";
+let gameState = Array(9).fill("");
+let running = true;
+
+let musicStarted = false;
+let muted = false;
+
+function unlockAudioOnce(){
+  startMusic();
+  window.removeEventListener("click", unlockAudioOnce);
+  window.removeEventListener("touchstart", unlockAudioOnce);
+}
+
+window.addEventListener("click", unlockAudioOnce);
+window.addEventListener("touchstart", unlockAudioOnce);
+
+/* 🎵 START MUSIC ON FIRST CLICK */
+function startMusic(){
+  if(musicStarted) return;
+
+  const music = document.getElementById("bgMusic");
+  music.volume = 0.2;
+
+  music.play().catch(()=>{});
+  musicStarted = true;
+}
+
+/* 🔊 sounds */
+function playClick(){
+  const s = document.getElementById("clickSound");
+  s.currentTime = 0;
+  s.play().catch(()=>{});
+}
+
+function playWin(){
+  const s = document.getElementById("winSound");
+  s.currentTime = 0;
+  s.play().catch(()=>{});
+}
+
+/* 🔇 mute */
+function toggleMute(){
+  muted = !muted;
+
+  document.getElementById("muteBtn").textContent = muted ? "🔇" : "🔊";
+
+  document.getElementById("bgMusic").muted = muted;
+  document.getElementById("clickSound").muted = muted;
+  document.getElementById("winSound").muted = muted;
+}
+
+/* game logic */
+const winConditions = [
+ [0,1,2],[3,4,5],[6,7,8],
+ [0,3,6],[1,4,7],[2,5,8],
+ [0,4,8],[2,4,6]
+];
+
+function initGame(){
+  board.innerHTML = "";
+  gameState = Array(9).fill("");
+  running = true;
+  currentPlayer = "coffee";
+
+  statusText.textContent = "Turn: ☕";
+
+  for(let i=0;i<9;i++){
+  const cell = document.createElement("div");
+  cell.classList.add("cell");
+
+  // ✨ add drop-in animation
+  cell.classList.add("drop-in");
+  cell.style.animationDelay = (i * 80) + "ms";
+
+  cell.dataset.index = i;
+  cell.onclick = cellClick;
+
+  board.appendChild(cell);
+  }
+}
+
+function cellClick(){
+  startMusic(); // 🔥 unlock audio
+
+  const i = this.dataset.index;
+  if(gameState[i] || !running) return;
+
+  playClick();
+
+  gameState[i] = currentPlayer;
+  this.textContent = currentPlayer === "coffee" ? "☕" : "🍵";
+
+  checkWinner();
+}
+
+function checkWinner(){
+  for(let c of winConditions){
+    const [a,b,d] = c;
+
+    if(gameState[a] &&
+       gameState[a] === gameState[b] &&
+       gameState[a] === gameState[d]){
+
+      running = false;
+
+      const winner = currentPlayer === "coffee"
+        ? "☕ Coffee"
+        : "🍵 Matcha";
+
+      showPopup(winner + " wins! 🎉");
+      launchConfetti();
+      playWin();
+      return;
+    }
+  }
+
+  if(!gameState.includes("")){
+    showPopup("Draw!");
+    return;
+  }
+
+  currentPlayer = currentPlayer === "coffee" ? "matcha" : "coffee";
+  statusText.textContent = currentPlayer === "coffee" ? "Turn: ☕" : "Turn: 🍵";
+}
+
+/* popup */
+function showPopup(msg){
+  document.getElementById("popup-text").textContent = msg;
+  document.getElementById("popup").classList.remove("hidden");
+}
+
+function closePopup(){
+  document.getElementById("popup").classList.add("hidden");
+  resetGame();
+}
+
+/* 🎉 confetti */
+function launchConfetti(){
+  const colors = ["#FF70BF","#D552A3","#831C91","#9EDC8A","#FFE8A3"];
+
+  for(let i=0;i<120;i++){
+    const c = document.createElement("div");
+    c.classList.add("confetti");
+
+    const angle = Math.random()*2*Math.PI;
+    const dist = 200 + Math.random()*200;
+
+    c.style.setProperty("--x", Math.cos(angle)*dist + "px");
+    c.style.setProperty("--y", Math.sin(angle)*dist + "px");
+
+    c.style.left = "50%";
+    c.style.top = "50%";
+
+    c.style.background = colors[Math.floor(Math.random()*colors.length)];
+
+    document.body.appendChild(c);
+    setTimeout(()=>c.remove(),1000);
+  }
+}
+
+/* floating */
+function createFloating(){
+  const container = document.getElementById("floating");
+
+  setInterval(()=>{
+    const el = document.createElement("span");
+    el.innerHTML = Math.random()>0.5 ? "♡" : "✦";
+
+    el.style.left = Math.random()*100 + "vw";
+    el.style.animationDuration = (6+Math.random()*6)+"s";
+
+    container.appendChild(el);
+    setTimeout(()=>el.remove(),12000);
+  },500);
+}
+
+function resetGame(){
+  initGame();
+}
+
+initGame();
+createFloating();
+
+</script>
+</body>
+</html>
